@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesehilfe</title>
+<meta name="claude:search" content="A reading helper for scholarly German and French. Open a PDF or paste text, click any word for its dictionary form, grammar and meaning in context, or ask for help with a whole sentence. Looked-up words collect in a vocabulary list that copies as a Markdown table. Works like a glossing reader or a click-to-translate study tool.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Figtree:wght@400;500;600&display=swap">
+<style>
+/* Layout: toolbar on top; reading column (scan + text side by side on wide screens) with a gloss rail on the right, which drops below on phones. */
+:root {
+  --paper: #f7f8f6;
+  --sheet: #ffffff;
+  --ink: #1d242b;
+  --ink-soft: #56616b;
+  --rule: #dfe3df;
+  --accent: #2c5a7a;
+  --accent-ink: #ffffff;
+  --mark: #e9f0b4;
+  --mark-strong: #d6e47a;
+  --seen: #eef1e6;
+  --warn: #8a4b12;
+  --font-read: "Literata", "Iowan Old Style", Georgia, serif;
+  --font-ui: "Figtree", "Segoe UI", system-ui, sans-serif;
+  --radius: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #15191d; --sheet: #1c2126; --ink: #e5e8e4; --ink-soft: #9aa5ae; --rule: #2e353c;
+    --accent: #8fb9d6; --accent-ink: #10161b; --mark: #4a5225; --mark-strong: #66712c; --seen: #252b22; --warn: #e2a56a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #15191d; --sheet: #1c2126; --ink: #e5e8e4; --ink-soft: #9aa5ae; --rule: #2e353c;
+  --accent: #8fb9d6; --accent-ink: #10161b; --mark: #4a5225; --mark-strong: #66712c; --seen: #252b22; --warn: #e2a56a;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body {
+  background: var(--paper); color: var(--ink); font-family: var(--font-ui); font-size: 15px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 12px 24px;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button {
+  border: 1px solid var(--rule); background: var(--sheet); border-radius: var(--radius);
+  padding: 6px 12px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-bottom: 12px; border-bottom: 1px solid var(--rule); }
+.brand { font-family: var(--font-read); font-size: 22px; font-weight: 600; letter-spacing: .01em; margin-right: 8px; }
+.brand small { font-family: var(--font-ui); font-size: 12px; font-weight: 500; color: var(--ink-soft); letter-spacing: .06em; text-transform: uppercase; margin-left: 6px; }
+.file-label { position: relative; }
+.file-label input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.pager { display: flex; align-items: center; gap: 6px; }
+.pager input { width: 4em; padding: 5px 6px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--sheet); text-align: center; font-variant-numeric: tabular-nums; }
+.doc-name { color: var(--ink-soft); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28ch; }
+.spacer { flex: 1; }
+.toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-soft); }
+
+.main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; padding-top: 16px; align-items: start; }
+.reading { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; min-width: 0; }
+.reading.no-scan { grid-template-columns: minmax(0, 1fr); }
+.scan { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius); padding: 8px; min-width: 0; }
+.scan canvas { display: block; width: 100%; height: auto; }
+.text {
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius);
+  padding: 20px 24px; font-family: var(--font-read); font-size: 17px; line-height: 1.7; min-width: 0;
+  max-width: 68ch;
+}
+.reading.no-scan .text { margin-inline: auto; }
+.text p { margin: 0 0 1em; text-wrap: pretty; }
+.text .meta { font-family: var(--font-ui); font-size: 12px; color: var(--ink-soft); letter-spacing: .05em; text-transform: uppercase; margin-bottom: 12px; }
+.w { cursor: pointer; border-radius: 3px; padding: 0 1px; margin: 0 -1px; transition: background-color .12s; }
+.w:hover { background: var(--mark); }
+.w.seen { background: var(--seen); }
+.w.active { background: var(--mark-strong); }
+.empty-note { color: var(--ink-soft); font-family: var(--font-ui); font-size: 14px; }
+
+.rail { position: sticky; top: env(safe-area-inset-top, 0px); display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.card { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius); padding: 16px; }
+.card h2 { font-family: var(--font-ui); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); margin: 0 0 10px; }
+.gloss-word { font-family: var(--font-read); font-size: 24px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.gloss-lemma { color: var(--ink-soft); font-size: 13px; margin-top: 2px; }
+.gloss-main { font-family: var(--font-read); font-size: 18px; margin-top: 10px; }
+.gloss-dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; margin: 12px 0 0; font-size: 14px; }
+.gloss-dl dt { color: var(--ink-soft); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; padding-top: 2px; }
+.gloss-dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.sentence { font-family: var(--font-read); font-size: 14px; color: var(--ink-soft); border-left: 2px solid var(--rule); padding-left: 10px; margin-top: 12px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.help-out { font-family: var(--font-read); font-size: 15px; line-height: 1.55; white-space: pre-wrap; margin-top: 12px; overflow-wrap: anywhere; }
+.status { font-size: 13px; color: var(--ink-soft); margin-top: 8px; }
+.status.warn { color: var(--warn); }
+.vocab { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.vocab li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; font-size: 14px; border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
+.vocab .v-word { font-family: var(--font-read); font-weight: 600; overflow-wrap: anywhere; }
+.vocab .v-gloss { grid-column: 1 / -1; color: var(--ink-soft); }
+.vocab .v-page { font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.paste { width: 100%; min-height: 160px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--sheet); padding: 10px; font-family: var(--font-read); font-size: 15px; resize: vertical; }
+.sel-btn { position: fixed; z-index: 20; }
+
+@media (max-width: 980px) {
+  .main { grid-template-columns: minmax(0, 1fr); }
+  .rail { position: static; }
+}
+@media (max-width: 720px) {
+  .reading { grid-template-columns: minmax(0, 1fr); }
+  .text { padding: 16px; font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .w { transition: none; } }
+</style>
+
+<div class="bar">
+  <div class="brand">Lesehilfe<small>German · French reader</small></div>
+  <button class="file-label primary" type="button">Open PDF<input id="file" type="file" accept="application/pdf" aria-label="Open a PDF"></button>
+  <button id="pasteBtn" type="button">Paste text</button>
+  <div class="pager" id="pager" hidden>
+    <button id="prev" type="button" aria-label="Previous page">‹</button>
+    <input id="pageNum" type="number" min="1" value="1" aria-label="Page number">
+    <span id="pageCount" class="doc-name">of 1</span>
+    <button id="next" type="button" aria-label="Next page">›</button>
+  </div>
+  <span id="docName" class="doc-name">Sample passage</span>
+  <span class="spacer"></span>
+  <label class="toggle"><input id="showScan" type="checkbox" checked> Show scan</label>
+</div>
+
+<div class="main">
+  <div id="reading" class="reading no-scan">
+    <div id="scanBox" class="scan" hidden><canvas id="canvas"></canvas></div>
+    <div id="text" class="text" aria-live="polite"></div>
+  </div>
+
+  <aside class="rail">
+    <section class="card" id="glossCard">
+      <h2>Word</h2>
+      <div id="glossBody">
+        <p class="empty-note">Click any word in the text for its meaning in context. Select a phrase to explain it, or use “Help with sentence” for a whole sentence.</p>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Vocabulary</h2>
+      <ul id="vocab" class="vocab"></ul>
+      <p id="vocabEmpty" class="empty-note">Words you look up collect here, with the page they came from.</p>
+      <div class="actions">
+        <button id="copyVocab" type="button">Copy for Obsidian</button>
+        <button id="clearVocab" type="button">Clear list</button>
+      </div>
+      <p id="vocabStatus" class="status"></p>
+    </section>
+  </aside>
+</div>
+
+<button id="selBtn" class="sel-btn primary" type="button" hidden>Explain selection</button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const textEl = $("text"), glossBody = $("glossBody"), reading = $("reading"), scanBox = $("scanBox");
+  const canvas = $("canvas");
+
+  // A short sample of German academic prose (written for this page) so the reader opens in a working state.
+  const SAMPLE = [
+    "Beispieltext (Sample) — click any word.",
+    "Die Frage, inwiefern das Markusevangelium als Gegenentwurf zur flavischen Herrschaftspropaganda gelesen werden kann, ist in der neueren Forschung kontrovers diskutiert worden. Während einige Exegeten in den Speisungswundern eine bewusste Überbietung kaiserlicher Wohltaten erkennen, verweisen andere darauf, dass sich die Erzählungen hinreichend aus alttestamentlichen Vorbildern erklären lassen.",
+    "Entscheidend dürfte sein, ob die Adressaten des Evangeliums die Brotvermehrung vor dem Hintergrund der stadtrömischen Getreideversorgung wahrgenommen hätten. Gerade die Notiz, das Volk habe Jesus zum König machen wollen, legt nahe, dass Versorgung und Herrschaftsanspruch in der Antike eng miteinander verknüpft waren."
+  ];
+
+  let pdf = null, pageNo = 1, docName = "Sample passage", paragraphs = [], renderTask = null;
+  let sampleFn = null, sampleReady = false;
+  let activeSpan = null, current = null, ctl = null;
+
+  // ---------- storage (per-viewer conveniences only) ----------
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
+  };
+  let vocab = store.get("lh.vocab", []);
+  const glossCache = store.get("lh.gloss", {});
+
+  // ---------- Claude ----------
+  if (window.claude && typeof window.claude.use === "function") {
+    window.claude.use("sample").then((fn) => { sampleFn = fn; sampleReady = true; }).catch(() => { sampleReady = true; });
+  } else { sampleReady = true; }
+
+  const errCopy = (code) => ({
+    not_granted: "Word help is turned off for this page. You can still read.",
+    sampling_disabled: "Claude isn't available on this account, so word help is off.",
+    rate_limited: "Too many lookups at once. Wait a moment, then click the word again.",
+    session_expired: "Your Claude session expired. Sign in again, then retry.",
+    refused: "Claude declined this one. Try a different word or a shorter selection.",
+    prompt_too_large: "That selection is too long. Select a sentence or two.",
+  }[code] || "The lookup didn't finish. Click the word again to retry.");
+  const fatal = (code) => ["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed"].includes(code);
+
+  function unavailable() {
+    return '<p class="status warn">Word help needs Claude, which is available when this page is opened in Claude. You can still read and page through the document.</p>';
+  }
+
+  // ---------- text handling ----------
+  const WORD = /[\p{L}\p{M}][\p{L}\p{M}'’\-]*/gu;
+
+  function esc(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+  function renderParagraphs(meta) {
+    textEl.innerHTML = "";
+    if (meta) { const m = document.createElement("div"); m.className = "meta"; m.textContent = meta; textEl.append(m); }
+    if (!paragraphs.length) {
+      const p = document.createElement("p"); p.className = "empty-note";
+      p.textContent = "This page has no text layer. Use the scan, or run OCR on the PDF first.";
+      textEl.append(p); return;
+    }
+    paragraphs.forEach((para, pi) => {
+      const p = document.createElement("p");
+      let last = 0, html = "";
+      for (const m of para.matchAll(WORD)) {
+        html += esc(para.slice(last, m.index));
+        const w = m[0].replace(/[-’']+$/, "");
+        const trail = m[0].slice(w.length);
+        const seen = glossCache[cacheKey(w)] ? " seen" : "";
+        html += '<span class="w' + seen + '" data-p="' + pi + '" data-o="' + m.index + '">' + esc(w) + "</span>" + esc(trail);
+        last = m.index + m[0].length;
+      }
+      html += esc(para.slice(last));
+      p.innerHTML = html;
+      textEl.append(p);
+    });
+  }
+
+  function sentenceAt(para, offset) {
+    const re = /[^.!?;:]*(?:[.!?;:]+(?=\s|$)|$)/g;
+    let m;
+    while ((m = re.exec(para)) !== null) {
+      if (m[0] === "" ) { re.lastIndex++; if (re.lastIndex > para.length) break; continue; }
+      if (offset >= m.index && offset < m.index + m[0].length) return m[0].trim();
+    }
+    return para.slice(Math.max(0, offset - 200), offset + 200).trim();
+  }
+
+  // Join PDF text items into paragraphs: mend end-of-line hyphenation, start a new paragraph on a large vertical gap.
+  function itemsToParagraphs(items) {
+    const lines = []; let cur = "", lastY = null, gaps = [];
+    for (const it of items) {
+      const y = it.transform ? it.transform[5] : null;
+      if (lastY !== null && y !== null && Math.abs(y - lastY) > 2 && cur.trim()) {
+        lines.push({ text: cur, y: lastY }); gaps.push(Math.abs(y - lastY)); cur = "";
+      }
+      cur += it.str;
+      if (it.hasEOL) { if (cur.trim()) { lines.push({ text: cur, y }); } cur = ""; }
+      if (y !== null) lastY = y;
+    }
+    if (cur.trim()) lines.push({ text: cur, y: lastY });
+    const sorted = gaps.slice().sort((a, b) => a - b);
+    const typical = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+    const paras = []; let buf = "";
+    lines.forEach((ln, i) => {
+      const t = ln.text.replace(/\s+/g, " ").trim();
+      if (!t) return;
+      if (!buf) buf = t;
+      else if (/[\p{L}]-$/u.test(buf) && /^\p{Ll}/u.test(t)) buf = buf.slice(0, -1) + t;
+      else buf += " " + t;
+      const next = lines[i + 1];
+      const gap = next && ln.y !== null && next.y !== null ? Math.abs(next.y - ln.y) : 0;
+      if (!next || (typical && gap > typical * 1.6)) { paras.push(buf); buf = ""; }
+    });
+    if (buf) paras.push(buf);
+    return paras;
+  }
+
+  // ---------- PDF ----------
+  async function openPdf(file) {
+    if (!window.pdfjsLib) { textEl.innerHTML = '<p class="status warn">The PDF engine didn\'t load. Reload the page and try again.</p>'; return; }
+    const data = new Uint8Array(await file.arrayBuffer());
+    try {
+      pdf = await window.pdfjsLib.getDocument({ data, isEvalSupported: false, useSystemFonts: true }).promise;
+    } catch (e) {
+      textEl.innerHTML = '<p class="status warn">This file couldn\'t be opened as a PDF. Check that it isn\'t password-protected.</p>';
+      return;
+    }
+    docName = file.name; $("docName").textContent = docName; $("docName").title = docName;
+    $("pager").hidden = false; $("pageCount").textContent = "of " + pdf.numPages;
+    $("pageNum").max = pdf.numPages;
+    const saved = store.get("lh.pos", {})[docName];
+    await showPage(saved && saved <= pdf.numPages ? saved : 1);
+  }
+
+  async function showPage(n) {
+    if (!pdf) return;
+    pageNo = Math.min(Math.max(1, n), pdf.numPages);
+    $("pageNum").value = pageNo;
+    $("prev").disabled = pageNo <= 1; $("next").disabled = pageNo >= pdf.numPages;
+    const pos = store.get("lh.pos", {}); pos[docName] = pageNo; store.set("lh.pos", pos);
+    const page = await pdf.getPage(pageNo);
+    const tc = await page.getTextContent();
+    paragraphs = itemsToParagraphs(tc.items);
+    renderParagraphs("PDF page " + pageNo);
+    const show = $("showScan").checked;
+    scanBox.hidden = !show; reading.classList.toggle("no-scan", !show);
+    if (show) {
+      const vp1 = page.getViewport({ scale: 1 });
+      const scale = Math.min(2, Math.max(1, (scanBox.clientWidth || 500) * (window.devicePixelRatio || 1) / vp1.width));
+      const vp = page.getViewport({ scale });
+      canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+      if (renderTask) { try { renderTask.cancel(); } catch (e) {} }
+      renderTask = page.render({ canvasContext: canvas.getContext("2d"), viewport: vp });
+      try { await renderTask.promise; } catch (e) { /* superseded render */ }
+    }
+  }
+
+  // ---------- glossing ----------
+  function cacheKey(w) { return w.toLowerCase(); }
+
+  function glossPrompt(word, sentence) {
+    return "You help an English-speaking graduate student read scholarly German and French (biblical studies, ancient history, classics). " +
+      "Gloss the WORD as used in the SENTENCE.\n\nWORD: " + word + "\nSENTENCE: " + sentence + "\n\n" +
+      'Reply with only a JSON object: {"language": "German"|"French"|"Latin"|"Greek"|"English"|"other", ' +
+      '"lemma": dictionary form (nouns with article, e.g. "die Herrschaft"; verbs in the infinitive), ' +
+      '"pos": part of speech, "form": the grammatical form here in a few words (e.g. "genitive plural", "past participle", "3rd sg. subjunctive II"), or "", ' +
+      '"gloss": the English meaning in 1-4 words, "in_context": what it means in this sentence in at most 20 words, ' +
+      '"parts": for compound or derived words, the parts with meanings (e.g. "Herrschaft (rule) + Propaganda"), else "", ' +
+      '"note": an optional note on academic usage or a false friend, at most 20 words, else ""}';
+  }
+
+  function showGlossShell(word, sentence) {
+    glossBody.innerHTML =
+      '<div class="gloss-word"></div><div class="gloss-lemma" id="gLemma"></div>' +
+      '<div class="gloss-main" id="gMain">Looking up…</div><dl class="gloss-dl" id="gDl"></dl>' +
+      '<div class="sentence" id="gSent"></div>' +
+      '<div class="actions"><button id="helpSent" type="button">Help with sentence</button></div>' +
+      '<div class="help-out" id="helpOut"></div><p class="status" id="gStatus"></p>';
+    glossBody.querySelector(".gloss-word").textContent = word;
+    $("gSent").textContent = sentence;
+    $("helpSent").onclick = () => helpWith(sentence, "sentence");
+  }
+
+  function fillGloss(g) {
+    $("gLemma").textContent = [g.lemma, g.pos, g.language].filter(Boolean).join(" · ");
+    $("gMain").textContent = g.gloss || "—";
+    const dl = $("gDl"); dl.innerHTML = "";
+    [["Here", g.in_context], ["Form", g.form], ["Parts", g.parts], ["Note", g.note]].forEach(([k, v]) => {
+      if (!v) return;
+      const dt = document.createElement("dt"); dt.textContent = k;
+      const dd = document.createElement("dd"); dd.textContent = v;
+      dl.append(dt, dd);
+    });
+  }
+
+  async function lookUp(span) {
+    const pi = +span.dataset.p, off = +span.dataset.o, word = span.textContent;
+    const sentence = sentenceAt(paragraphs[pi] || "", off);
+    if (activeSpan) activeSpan.classList.remove("active");
+    activeSpan = span; span.classList.add("active");
+    current = { word, sentence };
+    showGlossShell(word, sentence);
+    const key = cacheKey(word);
+    if (glossCache[key]) { fillGloss(glossCache[key]); $("gStatus").textContent = "From your earlier lookup."; return; }
+    if (!sampleReady) { $("gMain").textContent = "Starting up… click again in a moment."; return; }
+    if (!sampleFn) { glossBody.insertAdjacentHTML("beforeend", unavailable()); $("gMain").textContent = "—"; return; }
+    if (ctl) ctl.abort();
+    ctl = new AbortController();
+    try {
+      const g = await sampleFn.json(glossPrompt(word, sentence), { modelTier: "quick", signal: ctl.signal });
+      if (!current || current.word !== word) return;
+      const clean = {
+        language: String(g.language || ""), lemma: String(g.lemma || ""), pos: String(g.pos || ""), form: String(g.form || ""),
+        gloss: String(g.gloss || ""), in_context: String(g.in_context || ""), parts: String(g.parts || ""), note: String(g.note || "")
+      };
+      fillGloss(clean);
+      glossCache[key] = clean; store.set("lh.gloss", glossCache);
+      span.classList.add("seen");
+      addVocab(word, clean);
+    } catch (e) {
+      if (e && e.code === "cancelled") return;
+      $("gMain").textContent = "—";
+      const st = $("gStatus"); st.className = "status warn"; st.textContent = errCopy(e && e.code);
+      if (e && fatal(e.code)) sampleFn = null;
+    }
+  }
+
+  async function helpWith(passage, kind) {
+    if (!sampleFn) { glossBody.insertAdjacentHTML("beforeend", unavailable()); return; }
+    const out = $("helpOut") || (() => { const d = document.createElement("div"); d.className = "help-out"; d.id = "helpOut"; glossBody.append(d); return d; })();
+    out.textContent = "Thinking…";
+    if (ctl) ctl.abort();
+    ctl = new AbortController();
+    const prompt = "You help an English-speaking graduate student read scholarly German and French on the New Testament and the Roman Empire. " +
+      "For the " + kind + " below, give:\n1. Gist: a plain, fairly literal English rendering.\n" +
+      "2. Structure: 1-3 short notes on whatever makes it hard (case endings, verb at the end, subjunctive, extended participle phrases, idioms).\n" +
+      "3. Terms: technical words with their English equivalents.\nPlain text, no Markdown headings, under 150 words.\n\n" + passage;
+    try {
+      await sampleFn(prompt, { signal: ctl.signal, onText: ({ text }) => { out.textContent = text; } });
+    } catch (e) {
+      if (e && e.code === "cancelled") return;
+      out.textContent = (e && e.text) || "";
+      const st = document.createElement("p"); st.className = "status warn"; st.textContent = errCopy(e && e.code); out.after(st);
+      if (e && fatal(e.code)) sampleFn = null;
+    }
+  }
+
+  // ---------- vocabulary ----------
+  function addVocab(word, g) {
+    if (vocab.some((v) => v.lemma === g.lemma && v.word.toLowerCase() === word.toLowerCase())) return;
+    vocab.unshift({ word, lemma: g.lemma, gloss: g.gloss, doc: docName, page: pdf ? pageNo : null });
+    vocab = vocab.slice(0, 500); store.set("lh.vocab", vocab); renderVocab();
+  }
+  function renderVocab() {
+    const ul = $("vocab"); ul.innerHTML = "";
+    $("vocabEmpty").hidden = vocab.length > 0;
+    vocab.forEach((v) => {
+      const li = document.createElement("li");
+      const a = document.createElement("span"); a.className = "v-word"; a.textContent = v.lemma || v.word;
+      const p = document.createElement("span"); p.className = "v-page"; p.textContent = v.page ? "p. " + v.page : "";
+      const g = document.createElement("span"); g.className = "v-gloss"; g.textContent = v.gloss;
+      li.append(a, p, g); ul.append(li);
+    });
+  }
+  $("copyVocab").onclick = async () => {
+    const rows = ["| Word | Meaning | Source |", "|---|---|---|"].concat(
+      vocab.map((v) => "| " + (v.lemma || v.word) + " | " + v.gloss + " | " + (v.doc || "") + (v.page ? ", PDF p. " + v.page : "") + " |"));
+    const txt = rows.join("\n");
+    try { await navigator.clipboard.writeText(txt); $("vocabStatus").textContent = "Copied " + vocab.length + " words as a Markdown table."; }
+    catch (e) { $("vocabStatus").textContent = "Copy was blocked here. Select the list and copy it by hand."; }
+  };
+  $("clearVocab").onclick = () => {
+    if ($("clearVocab").dataset.confirm !== "1") { $("clearVocab").dataset.confirm = "1"; $("clearVocab").textContent = "Click again to clear"; return; }
+    vocab = []; store.set("lh.vocab", vocab); renderVocab();
+    $("clearVocab").dataset.confirm = ""; $("clearVocab").textContent = "Clear list";
+  };
+
+  // ---------- events ----------
+  textEl.addEventListener("click", (ev) => {
+    const sel = window.getSelection();
+    if (sel && String(sel).trim().length > 0) return;
+    const span = ev.target.closest(".w"); if (span) lookUp(span);
+  });
+  document.addEventListener("selectionchange", () => {
+    const sel = window.getSelection(); const btn = $("selBtn");
+    const txt = sel ? String(sel).trim() : "";
+    if (!txt || txt.split(/\s+/).length < 2 || !textEl.contains(sel.anchorNode)) { btn.hidden = true; return; }
+    const r = sel.getRangeAt(0).getBoundingClientRect();
+    btn.style.top = Math.max(8, r.bottom + 8) + "px";
+    btn.style.left = Math.min(window.innerWidth - 180, Math.max(8, r.left)) + "px";
+    btn.hidden = false; btn.dataset.text = txt.slice(0, 1500);
+  });
+  $("selBtn").addEventListener("mousedown", (e) => e.preventDefault());
+  $("selBtn").onclick = () => {
+    const txt = $("selBtn").dataset.text || ""; $("selBtn").hidden = true;
+    current = { word: txt, sentence: txt };
+    glossBody.innerHTML = '<div class="gloss-word"></div><div class="help-out" id="helpOut"></div>';
+    glossBody.querySelector(".gloss-word").textContent = txt.length > 80 ? txt.slice(0, 80) + "…" : txt;
+    helpWith(txt, "passage");
+  };
+
+  $("file").addEventListener("change", (e) => { const f = e.target.files && e.target.files[0]; if (f) openPdf(f); e.target.value = ""; });
+  $("prev").onclick = () => showPage(pageNo - 1);
+  $("next").onclick = () => showPage(pageNo + 1);
+  $("pageNum").addEventListener("change", (e) => showPage(parseInt(e.target.value, 10) || 1));
+  $("showScan").addEventListener("change", () => { if (pdf) showPage(pageNo); });
+  document.addEventListener("keydown", (e) => {
+    if (!pdf || e.target.closest("input, textarea")) return;
+    if (e.key === "ArrowRight") showPage(pageNo + 1);
+    if (e.key === "ArrowLeft") showPage(pageNo - 1);
+  });
+
+  $("pasteBtn").onclick = () => {
+    textEl.innerHTML = '<div class="meta">Paste German or French text</div><textarea id="pasteArea" class="paste" aria-label="Text to read"></textarea><div class="actions"><button id="usePaste" class="primary" type="button">Read this text</button></div>';
+    $("usePaste").onclick = () => {
+      const raw = $("pasteArea").value.trim(); if (!raw) return;
+      pdf = null; $("pager").hidden = true; scanBox.hidden = true; reading.classList.add("no-scan");
+      docName = "Pasted text"; $("docName").textContent = docName;
+      paragraphs = raw.split(/\n\s*\n/).map((p) => p.replace(/-\n(\p{Ll})/gu, "$1").replace(/\s+/g, " ").trim()).filter(Boolean);
+      renderParagraphs("Pasted text");
+    };
+    $("pasteArea").focus();
+  };
+
+  // ---------- start ----------
+  paragraphs = SAMPLE.slice(1);
+  renderParagraphs(SAMPLE[0]);
+  renderVocab();
+})();
+</script>
